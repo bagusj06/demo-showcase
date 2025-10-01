@@ -1,0 +1,44 @@
+image: docker:latest
+
+services:
+  - docker:dind
+
+variables:
+  ACR_LOGIN_SERVER: $ACR_NAME.azurecr.io
+  FRONTEND_IMAGE: $ACR_LOGIN_SERVER/frontend:$CI_COMMIT_SHORT_SHA
+  BACKEND_IMAGE: $ACR_LOGIN_SERVER/backend:$CI_COMMIT_SHORT_SHA
+
+stages:
+  - build
+  - deploy
+
+before_script:
+  - apk add --no-cache curl bash jq
+  - az login --service-principal \
+      --username "$AZURE_CLIENT_ID" \
+      --password "$AZURE_CLIENT_SECRET" \
+      --tenant "$AZURE_TENANT_ID"
+  - az account set --subscription "$AZURE_SUBSCRIPTION_ID"
+
+build:
+  stage: build
+  script:
+    - az acr login --name $ACR_NAME
+    - docker build -t $FRONTEND_IMAGE ./frontend
+    - docker build -t $BACKEND_IMAGE ./backend
+    - docker push $FRONTEND_IMAGE
+    - docker push $BACKEND_IMAGE
+
+deploy:
+  stage: deploy
+  script:
+    - az containerapp update \
+        --name frontend-app \
+        --resource-group $RESOURCE_GROUP \
+        --image $FRONTEND_IMAGE \
+        --query configuration.ingress.fqdn
+    - az containerapp update \
+        --name backend-app \
+        --resource-group $RESOURCE_GROUP \
+        --image $BACKEND_IMAGE \
+        --query configuration.ingress.fqdn
